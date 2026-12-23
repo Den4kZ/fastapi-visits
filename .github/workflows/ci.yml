@@ -1,0 +1,40 @@
+name: FastAPI CI
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+
+      - name: Build and start services
+        run: docker compose up --build --wait --wait-timeout 120
+
+      - name: Check health and visit counter
+        run: |
+          python3 - <<'PY'
+          import json
+          from urllib.request import urlopen
+
+          def get(path):
+              with urlopen("http://127.0.0.1:8000" + path, timeout=5) as response:
+                  return json.load(response)
+
+          assert get("/health") == {"status": "ok"}
+          first = get("/")["visits"]
+          assert get("/")["visits"] == first + 1
+          PY
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop services
+        if: always()
+        run: docker compose down --volumes
